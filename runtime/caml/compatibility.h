@@ -35,4 +35,94 @@
 
 #define HAS_SOCKLEN_T 1
 
+/* The following macros are deprecated since OCaml 5.7: the configure script
+   now defines the standard Autoconf HAVE_* macros instead. */
+#ifdef HAVE_DIRENT_H
+#define HAS_DIRENT 1
+#endif
+#ifdef HAVE_LIBGEN_H
+#define HAS_LIBGEN_H 1
+#endif
+#ifdef HAVE_SYS_MMAN_H
+#define HAS_SYS_MMAN_H 1
+#endif
+#ifdef HAVE_SYS_SELECT_H
+#define HAS_SYS_SELECT_H 1
+#endif
+#ifdef HAVE_SYS_SHM_H
+#define HAS_SYS_SHM_H 1
+#endif
+#ifdef HAVE_ACCEPT4
+#define HAS_ACCEPT4 1
+#endif
+#ifdef HAVE_GETCWD
+#define HAS_GETCWD 1
+#endif
+#ifdef HAVE_GETENTROPY
+#define HAS_GETENTROPY 1
+#endif
+#ifdef HAVE_GETGROUPS
+#define HAS_GETGROUPS 1
+#endif
+#ifdef HAVE_GETHOSTNAME
+#define HAS_GETHOSTNAME 1
+#endif
+#ifdef HAVE_GETRUSAGE
+#define HAS_GETRUSAGE 1
+#endif
+#ifdef HAVE_GETTIMEOFDAY
+#define HAS_GETTIMEOFDAY 1
+#endif
+#ifdef HAVE_LOCKF
+#define HAS_LOCKF 1
+#endif
+#ifdef HAVE_MKFIFO
+#define HAS_MKFIFO 1
+#endif
+#ifdef HAVE_MKSTEMP
+#define HAS_MKSTEMP 1
+#endif
+#ifdef HAVE_MKTIME
+#define HAS_MKTIME 1
+#endif
+#ifdef HAVE_NANOSLEEP
+#define HAS_NANOSLEEP 1
+#endif
+#ifdef HAVE_NICE
+#define HAS_NICE 1
+#endif
+#ifdef HAVE_PUTENV
+#define HAS_PUTENV 1
+#endif
+#ifdef HAVE_PWRITE
+#define HAS_PWRITE 1
+#endif
+#ifdef HAVE_REALPATH
+#define HAS_REALPATH 1
+#endif
+#ifdef HAVE_REWINDDIR
+#define HAS_REWINDDIR 1
+#endif
+#ifdef HAVE_SETITIMER
+#define HAS_SETITIMER 1
+#endif
+#if defined(HAVE_SHMAT) && defined(HAVE_SYS_SHM_H)
+#define HAS_SHMAT 1
+#endif
+#ifdef HAVE_STRLCPY
+#define HAS_STRLCPY 1
+#endif
+#ifdef HAVE_SYSTEM
+#define HAS_SYSTEM 1
+#endif
+#ifdef HAVE_TIMES
+#define HAS_TIMES 1
+#endif
+#ifdef HAVE_UTIMES
+#define HAS_UTIMES 1
+#endif
+#ifdef HAVE_WAITPID
+#define HAS_WAITPID 1
+#endif
+
 #endif  /* CAML_COMPATIBILITY_H */
