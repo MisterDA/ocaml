@@ -1433,15 +1433,12 @@ AC_SEARCH_LIBS([cos], [m],
 
 # Checks for header files
 
-AC_CHECK_HEADER([libgen.h],[AC_DEFINE([HAS_LIBGEN_H], [1])])
+## Portable headers, checked once, unconditionally. For each header
+## foo/bar.h found, HAVE_FOO_BAR_H is defined. Non-portable headers must be
+## checked separately.
+AC_CHECK_HEADERS_ONCE([dirent.h libgen.h sys/mman.h sys/select.h sys/shm.h])
+
 AC_CHECK_HEADER([pthread_np.h],[AC_DEFINE([HAS_PTHREAD_NP_H], [1])])
-AC_CHECK_HEADER([dirent.h], [AC_DEFINE([HAS_DIRENT], [1])], [],
-  [#include <sys/types.h>])
-
-AC_CHECK_HEADER([sys/select.h], [AC_DEFINE([HAS_SYS_SELECT_H], [1])], [],
-  [#include <sys/types.h>])
-
-AC_CHECK_HEADER([sys/mman.h], [AC_DEFINE([HAS_SYS_MMAN_H], [1])])
 
 AS_CASE([$target],
   [*-*-linux*],
@@ -2020,7 +2017,80 @@ AS_CASE([$rlwrap,$system],
     [AC_MSG_NOTICE([rlwrap doesn't work with native win32 - disabling])
      rlwrap=''])
 
+# Socket libraries
+
+## The socket libraries must be added to LIBS before the library functions
+## are checked
+
+## TODO: check whether the different libraries are really useful
+
+sockets=true
+
+AS_CASE([$target],
+  [*-w64-mingw32*],
+    [cclibs="$cclibs -lws2_32"
+    AC_SEARCH_LIBS([socket], [ws2_32])
+    AC_CHECK_FUNC([socketpair], [AC_DEFINE([HAS_SOCKETPAIR], [1])])],
+  [*-pc-windows],
+    [cclibs="$cclibs ws2_32.lib"
+    dnl AC_SEARCH_LIBS doesn't work with MSVC; manually update LIBS
+    AS_ECHO(["checking for library containing socket... (cached) ws2_32.lib"])
+    LIBS="ws2_32.lib $LIBS"
+    AC_CHECK_FUNC([socketpair], [AC_DEFINE([HAS_SOCKETPAIR], [1])])],
+  [*-*-haiku],
+    [cclibs="$cclibs -lnetwork"
+    AC_SEARCH_LIBS([socket], [network])],
+  [*-*-solaris*],
+    [cclibs="$cclibs -lsocket -lnsl"
+    AC_SEARCH_LIBS([socket], [socket])
+    AC_SEARCH_LIBS([inet_ntop], [nsl])],
+  [
+    AC_CHECK_FUNCS(
+      [socket socketpair bind listen accept connect],
+      [],
+      [sockets=false])
+  ]
+)
+
+AS_IF([$sockets], [AC_DEFINE([HAS_SOCKETS], [1])])
+
 # Checks for library functions
+
+## Portable functions, checked once, unconditionally. For each function foo
+## found, HAVE_FOO is defined. Non-portable functions, and functions whose
+## checks depend on other checks, must be checked separately.
+## These checks are all performed where AC_CHECK_FUNCS_ONCE is first used:
+## the libraries they need must have been added to LIBS before.
+AC_CHECK_FUNCS_ONCE(m4_normalize([
+  accept4
+  getcwd
+  getentropy
+  getgrgid_r getgrnam_r
+  getgroups
+  gethostname
+  getlogin_r
+  getpwnam_r getpwuid_r
+  getrusage
+  gettimeofday
+  gmtime_r localtime_r
+  lockf
+  mkfifo
+  mkstemp
+  mktime
+  nanosleep
+  nice
+  putenv
+  pwrite
+  realpath
+  rewinddir
+  setitimer
+  shmat
+  strlcpy
+  system
+  times
+  utimes
+  waitpid
+]))
 
 ## Check the semantics of signal handlers
 OCAML_SIGNAL_HANDLERS_SEMANTICS
@@ -2041,18 +2111,6 @@ AS_IF([$has_c99_float_ops],
   [AS_IF([test x"$enable_imprecise_c99_float_ops" != "xyes" ],
     [AC_MSG_ERROR(m4_normalize([C99 float ops unavailable, enable replacements
     with --enable-imprecise-c99-float-ops]))])])
-
-## getentropy
-AC_CHECK_FUNC([getentropy], [AC_DEFINE([HAS_GETENTROPY], [1])])
-
-## getrusage
-AC_CHECK_FUNC([getrusage], [AC_DEFINE([HAS_GETRUSAGE], [1])])
-
-## times
-AC_CHECK_FUNC([times], [AC_DEFINE([HAS_TIMES], [1])])
-
-## strlcpy
-AC_CHECK_FUNC([strlcpy], [AC_DEFINE([HAS_STRLCPY], [1])])
 
 ## secure_getenv and __secure_getenv
 
@@ -2326,40 +2384,6 @@ AS_IF([$tsan],
       mksharedlib="$mksharedlib $extra_flags"])
   ])
 
-## Sockets
-
-## TODO: check whether the different libraries are really useful
-
-sockets=true
-
-AS_CASE([$target],
-  [*-w64-mingw32*],
-    [cclibs="$cclibs -lws2_32"
-    AC_SEARCH_LIBS([socket], [ws2_32])
-    AC_CHECK_FUNC([socketpair], [AC_DEFINE([HAS_SOCKETPAIR], [1])])],
-  [*-pc-windows],
-    [cclibs="$cclibs ws2_32.lib"
-    dnl AC_SEARCH_LIBS doesn't work with MSVC; manually update LIBS
-    AS_ECHO(["checking for library containing socket... (cached) ws2_32.lib"])
-    LIBS="ws2_32.lib $LIBS"
-    AC_CHECK_FUNC([socketpair], [AC_DEFINE([HAS_SOCKETPAIR], [1])])],
-  [*-*-haiku],
-    [cclibs="$cclibs -lnetwork"
-    AC_SEARCH_LIBS([socket], [network])],
-  [*-*-solaris*],
-    [cclibs="$cclibs -lsocket -lnsl"
-    AC_SEARCH_LIBS([socket], [socket])
-    AC_SEARCH_LIBS([inet_ntop], [nsl])],
-  [
-    AC_CHECK_FUNCS(
-      [socket socketpair bind listen accept connect],
-      [],
-      [sockets=false])
-  ]
-)
-
-AS_IF([$sockets], [AC_DEFINE([HAS_SOCKETS], [1])])
-
 AC_CHECK_FUNC([inet_aton], [AC_DEFINE([HAS_INET_ATON], [1])])
 
 ## Unix domain sockets support on Windows
@@ -2393,16 +2417,6 @@ AS_IF([$ipv6],
 AS_IF([$ipv6],
   [AC_DEFINE([HAS_IPV6], [1])])
 
-AC_CHECK_FUNC([rewinddir], [AC_DEFINE([HAS_REWINDDIR], [1])])
-
-AC_CHECK_FUNC([lockf], [AC_DEFINE([HAS_LOCKF], [1])])
-
-AC_CHECK_FUNC([mkfifo], [AC_DEFINE([HAS_MKFIFO], [1])])
-
-AC_CHECK_FUNC([getcwd], [AC_DEFINE([HAS_GETCWD], [1])])
-
-AC_CHECK_FUNC([system], [AC_DEFINE([HAS_SYSTEM], [1])])
-
 ## utime
 AS_CASE([$target],
   # SetFileTime is used instead of _utime,
@@ -2410,8 +2424,6 @@ AS_CASE([$target],
   [AC_CHECK_HEADER([sys/types.h],
     [AC_CHECK_HEADER([utime.h],
       [AC_CHECK_FUNC([utime], [AC_DEFINE([HAS_UTIME], [1])])])])])
-
-AC_CHECK_FUNC([utimes], [AC_DEFINE([HAS_UTIMES], [1])])
 
 AC_CHECK_FUNC([fchmod],
   [AC_CHECK_FUNC([fchown], [AC_DEFINE([HAS_FCHMOD], [1])])])
@@ -2427,34 +2439,17 @@ AC_CHECK_FUNC([select],
 #include <sys/select.h>
   ])])
 
-AC_CHECK_FUNC([nanosleep], [AC_DEFINE([HAS_NANOSLEEP], [1])])
-
 AC_CHECK_FUNC([symlink],
   [AC_CHECK_FUNC([readlink],
     [AC_CHECK_FUNC([lstat], [AC_DEFINE([HAS_SYMLINK], [1])])])])
 
-AC_CHECK_FUNC([realpath], [AC_DEFINE([HAS_REALPATH], [1])])
-
 # wait
-AC_CHECK_FUNC(
-  [waitpid],
-  [
-    wait=true
-    AC_DEFINE([HAS_WAITPID], [1])
-  ],
-  [wait=false])
-
 AC_CHECK_FUNC(
   [wait4],
   [
     has_wait=true
     AC_DEFINE([HAS_WAIT4], [1])
   ])
-
-AC_CHECK_FUNCS_ONCE([getlogin_r getgrnam_r getgrgid_r getpwnam_r getpwuid_r])
-
-## getgroups
-AC_CHECK_FUNC([getgroups], [AC_DEFINE([HAS_GETGROUPS], [1])])
 
 ## setgroups
 AC_CHECK_FUNC([setgroups], [AC_DEFINE([HAS_SETGROUPS], [1])])
@@ -2471,46 +2466,16 @@ AC_CHECK_HEADER([termios.h],
         [AC_CHECK_FUNC([tcflush],
           [AC_CHECK_FUNC([tcflow], [AC_DEFINE([HAS_TERMIOS], [1])])])])])])])
 
-## setitimer
-
-AC_CHECK_FUNC([setitimer],
-  [
-    setitimer=true
-    AC_DEFINE([HAS_SETITIMER], [1])
-  ],
-  [setitimer=false])
-
-## gethostname
-AC_CHECK_FUNC([gethostname], [AC_DEFINE([HAS_GETHOSTNAME], [1])])
-
 ## uname
 
 AC_CHECK_HEADER([sys/utsname.h],
   [AC_CHECK_FUNC([uname], [AC_DEFINE([HAS_UNAME], [1])])])
-
-## gettimeofday
-
-AC_CHECK_FUNC([gettimeofday],
-  [
-    gettimeofday=true
-    AC_DEFINE([HAS_GETTIMEOFDAY], [1])
-  ],
-  [gettimeofday=false])
-
-## mktime
-
-AC_CHECK_FUNC([mktime], [AC_DEFINE([HAS_MKTIME], [1])])
-AC_CHECK_FUNCS_ONCE([gmtime_r localtime_r])
 
 ## setsid
 
 AS_CASE([$target],
   [*-*-cygwin|*-w64-mingw32*|*-pc-windows], [],
   [AC_CHECK_FUNC([setsid], [AC_DEFINE([HAS_SETSID], [1])])])
-
-## putenv
-
-AC_CHECK_FUNC([putenv], [AC_DEFINE([HAS_PUTENV], [1])])
 
 ## setenv and unsetenv
 
@@ -2575,9 +2540,6 @@ AC_CHECK_HEADER([sys/mman.h],
   [AC_CHECK_FUNC([mmap],
     [AC_CHECK_FUNC([munmap], [AC_DEFINE([HAS_MMAP], [1])])])])
 
-## pwrite
-
-AC_CHECK_FUNC([pwrite], [AC_DEFINE([HAS_PWRITE], [1])])
 
 ## -fdebug-prefix-map support by the C compiler
 AS_CASE([$ocaml_cc_vendor,$target],
@@ -2631,14 +2593,6 @@ AS_CASE([$ac_cv_func_which_gethostbyaddr_r],
   [eight], [AC_DEFINE([HAS_GETHOSTBYADDR_R],[8])],
   [seven], [AC_DEFINE([HAS_GETHOSTBYADDR_R],[7])])
 
-## mkstemp
-
-AC_CHECK_FUNC([mkstemp], [AC_DEFINE([HAS_MKSTEMP], [1])])
-
-## nice
-
-AC_CHECK_FUNC([nice], [AC_DEFINE([HAS_NICE], [1])])
-
 ## dup3
 
 OCAML_CHECK_DECL_MACOS([dup3],
@@ -2653,20 +2607,9 @@ OCAML_CHECK_DECL_MACOS([pipe2],
   [#define _GNU_SOURCE
   AC_INCLUDES_DEFAULT])
 
-## accept4
-
-AC_CHECK_FUNC([accept4], [AC_DEFINE([HAS_ACCEPT4], [1])])
-
 ## getauxval
 
 AC_CHECK_FUNC([getauxval], [AC_DEFINE([HAS_GETAUXVAL], [1])])
-
-## shmat
-AC_CHECK_HEADER([sys/shm.h],
-  [
-    AC_DEFINE([HAS_SYS_SHM_H], [1])
-    AC_CHECK_FUNC([shmat], [AC_DEFINE([HAS_SHMAT], [1])])
-  ])
 
 ## execvpe
 

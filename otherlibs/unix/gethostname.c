@@ -21,7 +21,7 @@
 #endif
 #include "caml/unixsupport.h"
 
-#if defined(HAS_GETHOSTNAME)
+#if defined(HAVE_GETHOSTNAME)
 
 #ifndef MAXHOSTNAMELEN
 #define MAXHOSTNAMELEN 256

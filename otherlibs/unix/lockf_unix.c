@@ -84,7 +84,7 @@ CAMLprim value caml_unix_lockf(value fd, value cmd, value span)
   return Val_unit;
 }
 
-#elif defined(HAS_LOCKF)
+#elif defined(HAVE_LOCKF)
 #include <unistd.h>
 
 static const int lock_command_table[] = {

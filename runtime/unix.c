@@ -28,7 +28,7 @@
 #include <sys/ioctl.h>
 #include <sys/types.h>
 #include "caml/config.h"
-#ifdef HAS_GETTIMEOFDAY
+#ifdef HAVE_GETTIMEOFDAY
 #include <sys/time.h>
 #endif
 #include <sys/stat.h>
@@ -49,18 +49,18 @@
 #elif defined(HAS_CLOCK_GETTIME_NSEC_NP)
 #include <time.h>
 #endif
-#ifdef HAS_DIRENT
+#ifdef HAVE_DIRENT_H
 #include <dirent.h>
 #else
 #include <sys/dir.h>
 #endif
-#ifdef HAS_LIBGEN_H
+#ifdef HAVE_LIBGEN_H
 #include <libgen.h>
 #endif
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
 #endif
-#ifdef HAS_SYS_MMAN_H
+#ifdef HAVE_SYS_MMAN_H
 #include <sys/mman.h>
 #endif
 #include "caml/fail.h"
@@ -337,7 +337,7 @@ const char * caml_dlerror(void)
 CAMLexport int caml_read_directory(char * dirname, struct ext_table * contents)
 {
   DIR * d;
-#ifdef HAS_DIRENT
+#ifdef HAVE_DIRENT_H
   const struct dirent * e;
 #else
   const struct direct * e;
@@ -441,7 +441,7 @@ uint64_t caml_time_counter(void)
   return
     (uint64_t) t.tv_sec  * NSEC_PER_SEC +
     (uint64_t) t.tv_nsec;
-#elif defined(HAS_GETTIMEOFDAY)
+#elif defined(HAVE_GETTIMEOFDAY)
   struct timeval t;
   gettimeofday(&t, 0);
   return
@@ -554,7 +554,7 @@ void caml_plat_mem_unmap(void* mem, uintnat size)
 
 static char * caml_dirname (const char * path)
 {
-#ifdef HAS_LIBGEN_H
+#ifdef HAVE_LIBGEN_H
   char *dir, *res;
   dir = caml_stat_strdup(path);
   res = caml_stat_strdup(dirname(dir));
@@ -599,7 +599,7 @@ CAMLextern char_os* caml_locate_standard_library (const char *exe_name,
        the behaviour on Windows, which doesn't have a direct equivalent of
        dirname and performs the equivalent of realpath as a side-effect of
        determining the root path. */
-#ifdef HAS_REALPATH
+#ifdef HAVE_REALPATH
     char * resolved_candidate = realpath(candidate, NULL);
     /* If realpath fails, use the non-normalised path for error messages. */
     if (resolved_candidate != NULL) {

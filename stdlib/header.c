@@ -151,7 +151,7 @@ NORETURN static void exit_with_error(const wchar_t *wstr1,
 #include <unistd.h>
 #include <fcntl.h>
 #include <limits.h>
-#ifdef HAS_LIBGEN_H
+#ifdef HAVE_LIBGEN_H
 #include <libgen.h>
 #endif
 #include <sys/types.h>
@@ -173,7 +173,7 @@ typedef char ** argv_t;
 #define ITOT(x) ITOL(x)
 #define PATH_NAME "$PATH"
 
-#ifdef HAS_STRLCPY
+#ifdef HAVE_STRLCPY
 /* The macro is named unsafe_copy because although it requires a dstsize
    argument which _may_ be passed to strlcpy, there are platforms where the
    underlying operation is unsafe and will ignore dstsize. */
@@ -464,7 +464,7 @@ int main(int argc, char *argv[])
                     " not found or is not a bytecode executable file");
   close(fd);
 
-#ifdef HAS_LIBGEN_H
+#ifdef HAVE_LIBGEN_H
   argv0_dirname = dirname(strdup(truename));
 #else
   argv0_dirname = NULL;

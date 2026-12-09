@@ -27,7 +27,7 @@
 #include "caml/lf_skiplist.h"
 #include "caml/misc.h"
 #include "caml/signals.h"
-#ifdef HAS_SYS_MMAN_H
+#ifdef HAVE_SYS_MMAN_H
 #include <sys/mman.h>
 #endif
 #ifdef _WIN32
@@ -395,7 +395,7 @@ unsigned caml_plat_spin_back_off(unsigned sleep_nsec,
   }
 #ifdef _WIN32
   Sleep(sleep_nsec / NSEC_PER_MSEC);
-#elif defined (HAS_NANOSLEEP)
+#elif defined (HAVE_NANOSLEEP)
   const struct timespec req = caml_timespec_of_nsec(sleep_nsec);
   nanosleep(&req, NULL);
 #else

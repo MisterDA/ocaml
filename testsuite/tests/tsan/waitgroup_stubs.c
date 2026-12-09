@@ -54,7 +54,7 @@ CAMLno_tsan value wg_wait(value t)
    * checkpoint. This allows TSan to always generate a report with a
    * 'As if synchronized via sleep' section. */
   do {
-#ifdef HAS_NANOSLEEP
+#ifdef HAVE_NANOSLEEP
     const struct timespec ts = caml_timespec_of_nsec(SPIN_WAIT_NSEC);
     nanosleep(&ts, NULL);
 #else
