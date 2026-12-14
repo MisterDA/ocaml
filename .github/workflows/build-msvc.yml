@@ -87,12 +87,54 @@ jobs:
             console.log('Skip testsuite: ' + skip_testsuite);
             return skip_testsuite;
 
+  cygwin-setup:
+    permissions: {}
+    runs-on: windows-latest
+    defaults:
+      run:
+        # Nothing is checked out in this job
+        working-directory: .
+    outputs:
+      cache-key: ${{ steps.cache-key.outputs.key }}
+    env:
+      CYGWIN: winsymlinks:native
+      # Union of all packages needed by any job variant
+      CYGWIN_PACKAGES: make,rsync,unzip,mingw64-x86_64-gcc-core,mingw64-x86_64-gcc-g++,mingw64-i686-gcc-g++,gcc-g++,gcc-fortran
+    steps:
+      - name: Compute cache key with monthly rotation
+        id: cache-key
+        shell: pwsh
+        run: |
+          # Rotate monthly to pick up package updates, and invalidate the
+          # cache as soon as the package list changes
+          $month = (Get-Date).ToString('yyyy-MM')
+          $bytes = [Text.Encoding]::UTF8.GetBytes($env:CYGWIN_PACKAGES)
+          $hash = [Convert]::ToHexString(
+            [Security.Cryptography.SHA256]::HashData($bytes)).Substring(0, 16)
+          "key=cygwin-$hash-$month" >> $env:GITHUB_OUTPUT
+
+      - name: Cache Cygwin installation
+        id: cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            D:\cygwin
+            D:\cygwin-packages
+          key: ${{ steps.cache-key.outputs.key }}
+
+      - name: Install Cygwin (all packages)
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: cygwin/cygwin-install-action@v7
+        with:
+          packages: ${{ env.CYGWIN_PACKAGES }}
+          install-dir: 'D:\cygwin'
+
   build:
     permissions: {}
 
     runs-on: ${{ matrix.os }}
 
-    needs: config
+    needs: [config, cygwin-setup]
 
     timeout-minutes: ${{ matrix.cc == 'gcc' && 90 || 60 }}
 
@@ -113,25 +155,18 @@ jobs:
           # They are not needed, anyway
           persist-credentials: false
 
-      - name: Restore Cygwin cache
+      - name: Restore Cygwin install
         uses: actions/cache/restore@v5
         with:
           path: |
+            D:\cygwin
             D:\cygwin-packages
-          key: cygwin-packages
+          key: ${{ needs.cygwin-setup.outputs.cache-key }}
+          fail-on-cache-miss: true
 
-      - name: Install Cygwin
-        uses: cygwin/cygwin-install-action@v6
-        with:
-          packages: make,rsync,unzip,${{ endsWith(matrix.cc, 'cl') && 'mingw64-x86_64-gcc-core' || '' }}${{ matrix.cc == 'mingw-w64' && format('mingw64-{0}-gcc-g++', matrix.arch) || '' }}${{ matrix.cc == 'gcc' && 'gcc-g++,gcc-fortran' || ''}}
-          install-dir: 'D:\cygwin'
-
-      - name: Save Cygwin cache
-        uses: actions/cache/save@v5
-        with:
-          path: |
-            D:\cygwin-packages
-          key: cygwin-packages
+      - name: Add Cygwin to PATH
+        shell: pwsh
+        run: Add-Content -Path $env:GITHUB_PATH -Value 'D:\cygwin\bin'
 
       - name: Set up MSVC
         uses: ilammy/msvc-dev-cmd@v1
