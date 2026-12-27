@@ -637,6 +637,46 @@ AC_DEFUN([OCAML_CC_SUPPORTS_LABELS_AS_VALUES], [
   fi
 ])
 
+# Compilers may merely warn about attributes that they do not support on the
+# target, hence the test for the attributes and $warn_error_flag. The options
+# are those used to compile the runtime, as MSVC requires -O2. MSVC only
+# recognizes the syntax of C23 attributes with -std:clatest.
+# The result is "no", or the options needed, which may be "none needed".
+AC_DEFUN([OCAML_CC_SUPPORTS_TAIL_CALL_INTERP], [
+  AC_CACHE_CHECK(
+    [for $CC options needed for the musttail and preserve_none attributes],
+    [ocaml_cv_prog_cc_tail_call_interp],
+    [ocaml_cv_prog_cc_tail_call_interp=no
+    for ocaml_arg in '' '-std:clatest'; do
+      OCAML_CC_SAVE_VARIABLES
+      CFLAGS="$common_cflags $CFLAGS $ocaml_arg $warn_error_flag"
+      AC_COMPILE_IFELSE([AC_LANG_SOURCE([[
+#if defined(_MSC_VER) && !defined(__clang__)
+#define PRESERVE_NONE __preserve_none
+#define MUSTTAIL [[msvc::musttail]]
+#else
+#ifndef __has_attribute
+#define __has_attribute(x) 0
+#endif
+#if !__has_attribute(preserve_none) || !__has_attribute(musttail)
+#error "unsupported attributes"
+#endif
+#define PRESERVE_NONE __attribute__((preserve_none))
+#define MUSTTAIL __attribute__((musttail))
+#endif
+typedef int (PRESERVE_NONE *fn)(int *, int, int, int, int, int, int);
+int PRESERVE_NONE f(int *p, int a, int b, int c, int d, int e, int g)
+{
+  int r = *p++;
+  MUSTTAIL return ((fn)((char *)&f + r))(p, a, b, c, d, e, g);
+}
+      ]])],
+        [ocaml_cv_prog_cc_tail_call_interp="${ocaml_arg:-none needed}"])
+      OCAML_CC_RESTORE_VARIABLES
+      AS_IF([test "x$ocaml_cv_prog_cc_tail_call_interp" != xno], [break])
+    done])
+])
+
 AC_DEFUN([OCAML_CHECK_LN_ON_WINDOWS], [
   AC_MSG_CHECKING([for a workable solution for ln -sf])
   AS_IF([m4_normalize(MSYS=winsymlinks:nativestrict

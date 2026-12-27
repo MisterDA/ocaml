@@ -1032,6 +1032,7 @@ enable_instrumented_runtime
 enable_vmthreads
 enable_systhreads
 enable_tsan
+enable_tail_call_interp
 enable_graph_lib
 enable_str_lib
 enable_unix_lib
@@ -1747,6 +1748,10 @@ Optional Features:
 
   --disable-systhreads    disable the Win32/POSIX threads library
   --enable-tsan           enable ThreadSanitizer support [default=no]
+  --enable-tail-call-interp
+                          build the bytecode interpreter using guaranteed tail
+                          calls between instructions; needs a C compiler
+                          supporting the musttail and preserve_none attributes
   --disable-str-lib       do not build the str library
   --disable-unix-lib      do not build the unix library
   --disable-ocamldoc      do not build the ocamldoc documentation system
@@ -4213,6 +4218,16 @@ then :
   enableval=$enable_tsan;
 else case e in #(
   e) enable_tsan=no ;;
+esac
+fi
+
+
+# Check whether --enable-tail-call-interp was given.
+if test ${enable_tail_call_interp+y}
+then :
+  enableval=$enable_tail_call_interp;
+else case e in #(
+  e) enable_tail_call_interp=no ;;
 esac
 fi
 
@@ -19753,6 +19768,95 @@ printf "%s\n" "#define HAVE_LABELS_AS_VALUES 1" >>confdefs.h
 
   fi
 
+
+# Check whether the C compiler supports guaranteed tail calls and a calling
+# convention without callee-saved registers, if the tail-call interpreter is
+# requested.
+if test "x$enable_tail_call_interp" != "xno"
+then :
+
+  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for $CC options needed for the musttail and preserve_none attributes" >&5
+printf %s "checking for $CC options needed for the musttail and preserve_none attributes... " >&6; }
+if test ${ocaml_cv_prog_cc_tail_call_interp+y}
+then :
+  printf %s "(cached) " >&6
+else case e in #(
+  e) ocaml_cv_prog_cc_tail_call_interp=no
+    for ocaml_arg in '' '-std:clatest'; do
+
+  saved_CC="$CC"
+  saved_CFLAGS="$CFLAGS"
+  saved_CPPFLAGS="$CPPFLAGS"
+  saved_LIBS="$LIBS"
+  saved_ac_ext="$ac_ext"
+  saved_ac_compile="$ac_compile"
+  # Move the content of confdefs.h to another file so it does not
+  # get included
+  mv confdefs.h confdefs.h.bak
+  touch confdefs.h
+
+      CFLAGS="$common_cflags $CFLAGS $ocaml_arg $warn_error_flag"
+      cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+
+#if defined(_MSC_VER) && !defined(__clang__)
+#define PRESERVE_NONE __preserve_none
+#define MUSTTAIL [[msvc::musttail]]
+#else
+#ifndef __has_attribute
+#define __has_attribute(x) 0
+#endif
+#if !__has_attribute(preserve_none) || !__has_attribute(musttail)
+#error "unsupported attributes"
+#endif
+#define PRESERVE_NONE __attribute__((preserve_none))
+#define MUSTTAIL __attribute__((musttail))
+#endif
+typedef int (PRESERVE_NONE *fn)(int *, int, int, int, int, int, int);
+int PRESERVE_NONE f(int *p, int a, int b, int c, int d, int e, int g)
+{
+  int r = *p++;
+  MUSTTAIL return ((fn)((char *)&f + r))(p, a, b, c, d, e, g);
+}
+
+_ACEOF
+if ac_fn_c_try_compile "$LINENO"
+then :
+  ocaml_cv_prog_cc_tail_call_interp="${ocaml_arg:-none needed}"
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam conftest.$ac_ext
+
+  # Restore the content of confdefs.h
+  mv confdefs.h.bak confdefs.h
+  ac_compile="$saved_ac_compile"
+  ac_ext="$saved_ac_ext"
+  CPPFLAGS="$saved_CPPFLAGS"
+  CFLAGS="$saved_CFLAGS"
+  CC="$saved_CC"
+  LIBS="$saved_LIBS"
+
+      if test "x$ocaml_cv_prog_cc_tail_call_interp" != xno
+then :
+  break
+fi
+    done ;;
+esac
+fi
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ocaml_cv_prog_cc_tail_call_interp" >&5
+printf "%s\n" "$ocaml_cv_prog_cc_tail_call_interp" >&6; }
+
+  case $ocaml_cv_prog_cc_tail_call_interp in #(
+  no) :
+    as_fn_error $? "The tail-call interpreter requires a C compiler supporting the musttail and preserve_none attributes for the target." "$LINENO" 5 ;; #(
+  'none needed') :
+     ;; #(
+  *) :
+    internal_cflags="$internal_cflags $ocaml_cv_prog_cc_tail_call_interp" ;;
+esac
+  printf "%s\n" "#define WANT_TAIL_CALL_INTERP 1" >>confdefs.h
+
+
+fi
 
 # Configure the native-code compiler
 
