@@ -149,9 +149,16 @@ typedef uintptr_t uintnat;
 #endif
 
 
+/* We use a tail-call interpreter if requested at configure time. */
+#if defined(WANT_TAIL_CALL_INTERP) && !defined(DEBUG)
+#define TAIL_CALL_INTERP
+#endif
+
 /* We use threaded code interpretation if the C compiler supports the labels as
-   values extension. */
-#if defined(HAVE_LABELS_AS_VALUES) && !defined(DEBUG)
+   values extension. The tail-call interpreter also relies on threaded code,
+   with the addresses of functions instead of those of labels. */
+#if (defined(HAVE_LABELS_AS_VALUES) || defined(TAIL_CALL_INTERP)) \
+    && !defined(DEBUG)
 #define THREADED_CODE
 #endif
 
