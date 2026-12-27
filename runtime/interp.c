@@ -85,11 +85,25 @@ sp is a local copy of the global variable Caml_state->current_stack->sp. */
    parameters. The preserve_none calling convention has no callee-saved
    registers, which would otherwise have to be spilled, and passes more
    parameters in machine registers: at least 6 (GCC on x86_64). Use no more than
-   that, as parameters passed on the stack are very costly. */
+   that, as parameters passed on the stack are very costly.
+
+   When there are enough registers, that is with other compilers and on other
+   architectures, also pass the base address of the instructions. */
+#if defined(ARCH_SIXTYFOUR) && !defined(ARCH_CODE32) \
+    && !(defined(__x86_64__) && defined(__GNUC__) && !defined(__clang__))
+#  define JUMPTBL_BASE_PARAM
+#  define Interp_base_param , const char * jumptbl_base
+#  define Interp_base_arg , jumptbl_base
+#else
+#  define Interp_base_param
+#  define Interp_base_arg
+#endif
+
 #define Interp_params                                                   \
   code_t pc, value * sp, value accu, value env, intnat extra_args,      \
-  caml_domain_state * domain_state
-#define Interp_args pc, sp, accu, env, extra_args, domain_state
+  caml_domain_state * domain_state Interp_base_param
+#define Interp_args \
+  pc, sp, accu, env, extra_args, domain_state Interp_base_arg
 
 typedef value (Preserve_none * interp_function)(Interp_params);
 
@@ -102,7 +116,9 @@ typedef value (Preserve_none * interp_function)(Interp_params);
 #  else
 #    define Jumptbl_base ((const char *) 0)
 #  endif
-#  define jumptbl_base Jumptbl_base
+#  ifndef JUMPTBL_BASE_PARAM
+#    define jumptbl_base Jumptbl_base
+#  endif
 #  define Jump_to_offset(ofs) do {                                      \
     opcode_t ofs_ = (ofs);                                              \
     Musttail return ((interp_function) (jumptbl_base + ofs_))(Interp_args); \
@@ -396,7 +412,8 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
   register value accu;
 #endif
 #if defined(THREADED_CODE) && defined(ARCH_SIXTYFOUR) \
-    && !defined(ARCH_CODE32) && !defined(TAIL_CALL_INTERP)
+    && !defined(ARCH_CODE32) \
+    && (!defined(TAIL_CALL_INTERP) || defined(JUMPTBL_BASE_PARAM))
 #ifdef JUMPTBL_BASE_REG
   register const char * jumptbl_base JUMPTBL_BASE_REG;
 #else
@@ -453,7 +470,8 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
   }
 
 #if defined(THREADED_CODE) && defined(ARCH_SIXTYFOUR) \
-    && !defined(ARCH_CODE32) && !defined(TAIL_CALL_INTERP)
+    && !defined(ARCH_CODE32) \
+    && (!defined(TAIL_CALL_INTERP) || defined(JUMPTBL_BASE_PARAM))
   jumptbl_base = Jumptbl_base;
 #endif
   context.initial_trap_sp_off = domain_state->trap_sp_off;
