@@ -546,6 +546,14 @@ AC_ARG_ENABLE([tsan],
   [],
   [enable_tsan=no])
 
+AC_ARG_ENABLE([tail-call-interp],
+  [AS_HELP_STRING([--enable-tail-call-interp],
+    [build the bytecode interpreter using guaranteed tail calls between
+     instructions; needs a C compiler supporting the musttail and preserve_none
+     attributes])],
+  [],
+  [enable_tail_call_interp=no])
+
 # Preprocessor and linker flags for libunwind (currently only used when TSan is
 # enabled)
 
@@ -1672,6 +1680,21 @@ OCAML_CC_SUPPORTS_TREE_VECTORIZE
 
 # Check whether the C compiler supports the labels as values extension.
 OCAML_CC_SUPPORTS_LABELS_AS_VALUES
+
+# Check whether the C compiler supports guaranteed tail calls and a calling
+# convention without callee-saved registers, if the tail-call interpreter is
+# requested.
+AS_IF([test "x$enable_tail_call_interp" != "xno"],
+  [OCAML_CC_SUPPORTS_TAIL_CALL_INTERP
+  AS_CASE([$ocaml_cv_prog_cc_tail_call_interp],
+    [no],
+      [AC_MSG_ERROR(m4_normalize([The tail-call interpreter requires a C
+        compiler supporting the musttail and preserve_none attributes for the
+        target.]))],
+    ['none needed'], [],
+    [internal_cflags="$internal_cflags $ocaml_cv_prog_cc_tail_call_interp"])
+  AC_DEFINE([WANT_TAIL_CALL_INTERP], [1])
+  ])
 
 # Configure the native-code compiler
 
