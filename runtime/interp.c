@@ -289,6 +289,13 @@ static _Thread_local intnat caml_bcodcount;
 
 static value raise_unhandled_effect;
 
+/* State of the runtime on entry to the interpreter, to be restored on exit */
+struct interp_context {
+  struct caml_exception_context * initial_external_raise;
+  intnat initial_trap_sp_off;
+  int initial_stack_words;
+};
+
 /* The interpreter itself */
 
 CAMLno_tsan /* No need to TSan-instrument this (and pay a slowdown) function as
@@ -314,9 +321,8 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
 #endif
   value env;
   intnat extra_args;
-  struct caml_exception_context * initial_external_raise;
-  int initial_stack_words;
-  intnat initial_trap_sp_off;
+  struct interp_context context;
+  struct interp_context * const ctx = &context;
   volatile value raise_exn_bucket = Val_unit;
   struct longjmp_buffer raise_buf;
   caml_domain_state* domain_state = Caml_state;
@@ -362,10 +368,10 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
 #if defined(THREADED_CODE) && defined(ARCH_SIXTYFOUR) && !defined(ARCH_CODE32)
   jumptbl_base = Jumptbl_base;
 #endif
-  initial_trap_sp_off = domain_state->trap_sp_off;
-  initial_stack_words =
+  ctx->initial_trap_sp_off = domain_state->trap_sp_off;
+  ctx->initial_stack_words =
     Stack_high(domain_state->current_stack) - domain_state->current_stack->sp;
-  initial_external_raise = domain_state->external_raise;
+  ctx->initial_external_raise = domain_state->external_raise;
 
   if (sigsetjmp(raise_buf.buf, 0)) {
     /* no non-volatile local variables read here */
@@ -1097,10 +1103,10 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
     Block(raise_notrace) {
       if (domain_state->trap_sp_off > 0) {
         if (Stack_parent(domain_state->current_stack) == NULL) {
-          domain_state->external_raise = initial_external_raise;
-          domain_state->trap_sp_off = initial_trap_sp_off;
+          domain_state->external_raise = ctx->initial_external_raise;
+          domain_state->trap_sp_off = ctx->initial_trap_sp_off;
           domain_state->current_stack->sp =
-            Stack_high(domain_state->current_stack) - initial_stack_words ;
+            Stack_high(domain_state->current_stack) - ctx->initial_stack_words;
           return Make_exception_result(accu);
         } else {
           struct stack_info* old_stack = domain_state->current_stack;
@@ -1417,8 +1423,8 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
 /* Debugging and machine control */
 
     Instruct(STOP) {
-      domain_state->external_raise = initial_external_raise;
-      domain_state->trap_sp_off = initial_trap_sp_off;
+      domain_state->external_raise = ctx->initial_external_raise;
+      domain_state->trap_sp_off = ctx->initial_trap_sp_off;
       domain_state->current_stack->sp = sp;
       return accu;
     }
