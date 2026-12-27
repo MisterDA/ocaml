@@ -164,6 +164,35 @@ Caml_inline void check_trap_barrier_for_effect
   }
 }
 
+/* Switch to the stack of a continuation whose last fiber is [cont_tail],
+   passing it [arg]. Return the new stack pointer. The caller is responsible for
+   applying the function resuming the continuation. */
+Caml_inline value *resume_continuation(caml_domain_state *domain_state,
+                                       struct stack_info *cont_tail, value arg,
+                                       code_t pc, value *sp,
+                                       value env)
+{
+  if (cont_tail == NULL) {
+    Setup_for_c_call;
+    caml_raise_continuation_already_resumed();
+  }
+  struct stack_info* cont_head = Stack_parent(cont_tail);
+  if (cont_head == NULL) {
+    /* Freshly allocated stack; entering this computation for the first
+       time */
+    cont_head = cont_tail;
+  }
+  Stack_parent(cont_tail) = domain_state->current_stack;
+
+  domain_state->current_stack->sp = sp;
+  domain_state->current_stack = cont_head;
+  sp = domain_state->current_stack->sp;
+
+  domain_state->trap_sp_off = Long_val(sp[0]);
+  sp[0] = arg;
+  return sp;
+}
+
 /* Register optimization.
    Some compilers underestimate the use of the local variables representing
    the abstract machine registers, and don't put them in hardware registers,
@@ -277,7 +306,6 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
   intnat initial_trap_sp_off;
   volatile value raise_exn_bucket = Val_unit;
   struct longjmp_buffer raise_buf;
-  value resume_fn, resume_arg;
   caml_domain_state* domain_state = Caml_state;
   struct caml_exception_context exception_ctx =
     { &raise_buf, domain_state->local_roots, &raise_exn_bucket};
@@ -1281,37 +1309,17 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
 
 /* Context switching */
 
-    Instruct(RESUME):
-      resume_fn = sp[0];
-      resume_arg = sp[1];
+    Instruct(RESUME): {
+      value resume_fn = sp[0];
+      value resume_arg = sp[1];
       sp -= 3;
       sp[0] = Val_long(domain_state->trap_sp_off);
       sp[1] = Val_long(0);
       sp[2] = (value)pc;
       sp[3] = env;
       sp[4] = Val_long(extra_args);
-      goto do_resume;
-
-do_resume: {
-      struct stack_info* cont_tail = Ptr_val(accu);
-      if (cont_tail == NULL) {
-        Setup_for_c_call;
-        caml_raise_continuation_already_resumed();
-      }
-      struct stack_info* cont_head = Stack_parent(cont_tail);
-      if (cont_head == NULL) {
-        /* Freshly allocated stack; entering this computation for the first
-           time */
-        cont_head = cont_tail;
-      }
-      Stack_parent(cont_tail) = Caml_state->current_stack;
-
-      domain_state->current_stack->sp = sp;
-      domain_state->current_stack = cont_head;
-      sp = domain_state->current_stack->sp;
-
-      domain_state->trap_sp_off = Long_val(sp[0]);
-      sp[0] = resume_arg;
+      sp = resume_continuation(domain_state, Ptr_val(accu), resume_arg,
+                               pc, sp, env);
       accu = resume_fn;
       pc = Code_val(accu);
       env = accu;
@@ -1319,14 +1327,20 @@ do_resume: {
       goto check_stacks;
     }
 
-    Instruct(RESUMETERM):
-      resume_fn = sp[0];
-      resume_arg = sp[1];
+    Instruct(RESUMETERM): {
+      value resume_fn = sp[0];
+      value resume_arg = sp[1];
       sp = sp + *pc - 2;
       sp[0] = Val_long(domain_state->trap_sp_off);
       sp[1] = Val_long(extra_args);
-      goto do_resume;
-
+      sp = resume_continuation(domain_state, Ptr_val(accu), resume_arg,
+                               pc, sp, env);
+      accu = resume_fn;
+      pc = Code_val(accu);
+      env = accu;
+      extra_args = 0;
+      goto check_stacks;
+    }
 
     Instruct(PERFORM): {
       value cont;
@@ -1386,16 +1400,20 @@ do_resume: {
         sp -= 1;
         sp[0] = cont;
         Setup_for_c_call;
-        resume_arg = caml_make_unhandled_effect_exn(eff);
+        value resume_arg = caml_make_unhandled_effect_exn(eff);
         Restore_after_c_call;
         cont = sp[0];
         sp += 1;
         Setup_for_c_call;
         accu = caml_continuation_use(cont);
         Restore_after_c_call;
-        resume_fn = raise_unhandled_effect;
-
-        goto do_resume;
+        sp = resume_continuation(domain_state, Ptr_val(accu), resume_arg,
+                                 pc, sp, env);
+        accu = raise_unhandled_effect;
+        pc = Code_val(accu);
+        env = accu;
+        extra_args = 0;
+        goto check_stacks;
       }
 
       self->sp = sp;
