@@ -84,13 +84,13 @@ sp is a local copy of the global variable Caml_state->current_stack->sp. */
 /* The registers of the abstract machine are passed from function to function as
    parameters. The preserve_none calling convention has no callee-saved
    registers, which would otherwise have to be spilled, and passes more
-   parameters in machine registers. */
+   parameters in machine registers: at least 6 (GCC on x86_64). Use no more than
+   that, as parameters passed on the stack are very costly. */
 #define Interp_params                                                   \
   code_t pc, value * sp, value accu, value env, intnat extra_args,      \
-  caml_domain_state * domain_state, struct interp_context * ctx
-#define Interp_args pc, sp, accu, env, extra_args, domain_state, ctx
+  caml_domain_state * domain_state
+#define Interp_args pc, sp, accu, env, extra_args, domain_state
 
-struct interp_context;
 typedef value (Preserve_none * interp_function)(Interp_params);
 
 #  define Instruct(name) \
@@ -348,12 +348,23 @@ static _Thread_local intnat caml_bcodcount;
 
 static value raise_unhandled_effect;
 
-/* State of the runtime on entry to the interpreter, to be restored on exit */
+/* State of the runtime on entry to the interpreter, to be restored on exit.
+   While the interpreter runs, [domain_state->external_raise] points to
+   [exception_ctx], which must be the first field, so that the context can be
+   found from the domain state and doesn't have to be a parameter of the
+   instructions. */
 struct interp_context {
+  struct caml_exception_context exception_ctx;
   struct caml_exception_context * initial_external_raise;
   intnat initial_trap_sp_off;
   int initial_stack_words;
 };
+
+Caml_inline struct interp_context *
+current_context(caml_domain_state* domain_state)
+{
+  return (struct interp_context *) domain_state->external_raise;
+}
 
 #ifdef TAIL_CALL_INTERP
 /* Declare the functions for all the instructions and shared blocks */
@@ -394,13 +405,12 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
 #endif
   value env;
   intnat extra_args;
-  struct interp_context context;
-  struct interp_context * const ctx = &context;
   volatile value raise_exn_bucket = Val_unit;
   struct longjmp_buffer raise_buf;
   caml_domain_state* domain_state = Caml_state;
-  struct caml_exception_context exception_ctx =
-    { &raise_buf, domain_state->local_roots, &raise_exn_bucket};
+  struct interp_context context =
+    { .exception_ctx =
+        { &raise_buf, domain_state->local_roots, &raise_exn_bucket } };
 #ifndef THREADED_CODE
   opcode_t curr_instr;
 #endif
@@ -446,10 +456,10 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
     && !defined(ARCH_CODE32) && !defined(TAIL_CALL_INTERP)
   jumptbl_base = Jumptbl_base;
 #endif
-  ctx->initial_trap_sp_off = domain_state->trap_sp_off;
-  ctx->initial_stack_words =
+  context.initial_trap_sp_off = domain_state->trap_sp_off;
+  context.initial_stack_words =
     Stack_high(domain_state->current_stack) - domain_state->current_stack->sp;
-  ctx->initial_external_raise = domain_state->external_raise;
+  context.initial_external_raise = domain_state->external_raise;
 
   if (sigsetjmp(raise_buf.buf, 0)) {
     /* no non-volatile local variables read here */
@@ -474,7 +484,7 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
     goto raise_notrace;
 #endif
   }
-  domain_state->external_raise = &exception_ctx;
+  domain_state->external_raise = &context.exception_ctx;
 
   domain_state->trap_sp_off = 1;
 
@@ -485,10 +495,9 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
   accu = Val_int(0);
 
 #ifdef TAIL_CALL_INTERP
-  /* Call the first instruction. This must not be a tail call: [raise_buf],
-     [exception_ctx], and [context] have to remain valid until the interpreter
-     exits. C compilers never perform sibling call optimization in functions
-     calling setjmp. */
+  /* Call the first instruction. This must not be a tail call: [raise_buf]
+     and [context] have to remain valid until the interpreter exits. C compilers
+     never perform sibling call optimization in functions calling setjmp. */
   opcode_t ofs = *pc++;
   return ((interp_function) (jumptbl_base + ofs))(Interp_args);
 }
@@ -1198,6 +1207,7 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
     Block(raise_notrace) {
       if (domain_state->trap_sp_off > 0) {
         if (Stack_parent(domain_state->current_stack) == NULL) {
+          struct interp_context * ctx = current_context(domain_state);
           domain_state->external_raise = ctx->initial_external_raise;
           domain_state->trap_sp_off = ctx->initial_trap_sp_off;
           domain_state->current_stack->sp =
@@ -1518,6 +1528,7 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
 /* Debugging and machine control */
 
     Instruct(STOP) {
+      struct interp_context * ctx = current_context(domain_state);
       domain_state->external_raise = ctx->initial_external_raise;
       domain_state->trap_sp_off = ctx->initial_trap_sp_off;
       domain_state->current_stack->sp = sp;
