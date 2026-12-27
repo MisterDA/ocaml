@@ -51,6 +51,19 @@ sp is a local copy of the global variable Caml_state->current_stack->sp. */
 
 /* Instruction decoding */
 
+/* The code of the interpreter is a sequence of instructions, introduced by
+   Instruct(NAME) { ... }, and of blocks of code shared by several instructions,
+   introduced by Block(name) { ... }. Control never implicitly flows from the
+   end of an instruction or block to the following one. It must be transferred
+   with:
+        Next               execute the next instruction
+        Fallthrough(NAME)  continue with the instruction NAME, whose definition
+                           must immediately follow
+        Goto(name)         continue with the shared block name */
+
+#define Block(name) name:
+#define Goto(name) goto name
+
 #ifdef THREADED_CODE
 #  define Instruct(name) lbl_##name:
 #  if defined(ARCH_SIXTYFOUR) && !defined(ARCH_CODE32)
@@ -64,11 +77,11 @@ sp is a local copy of the global variable Caml_state->current_stack->sp. */
 #  else
 #    define Next goto *(void *)(jumptbl_base + *pc++)
 #  endif
-#  define Fallthrough ((void) 0)
+#  define Fallthrough(name) ((void) 0)
 #else
 #  define Instruct(name) case name:
 #  define Next break
-#  define Fallthrough fallthrough
+#  define Fallthrough(name) fallthrough
 #endif
 
 /* GC interface */
@@ -440,7 +453,7 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
     }
 
     Instruct(PUSH) {
-      Fallthrough;
+      Fallthrough(PUSHACC0);
     }
     Instruct(PUSHACC0) {
       *--sp = accu; Next;
@@ -469,7 +482,7 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
 
     Instruct(PUSHACC) {
       *--sp = accu;
-      Fallthrough;
+      Fallthrough(ACC);
     }
     Instruct(ACC) {
       accu = sp[*pc++];
@@ -516,7 +529,7 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
 
     Instruct(PUSHENVACC) {
       *--sp = accu;
-      Fallthrough;
+      Fallthrough(ENVACC);
     }
     Instruct(ENVACC) {
       accu = Field(env, *pc++);
@@ -537,7 +550,7 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
       extra_args = *pc - 1;
       pc = Code_val(accu);
       env = accu;
-      goto check_stacks;
+      Goto(check_stacks);
     }
     Instruct(APPLY1) {
       value arg1 = sp[0];
@@ -549,7 +562,7 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
       pc = Code_val(accu);
       env = accu;
       extra_args = 0;
-      goto check_stacks;
+      Goto(check_stacks);
     }
     Instruct(APPLY2) {
       value arg1 = sp[0];
@@ -563,7 +576,7 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
       pc = Code_val(accu);
       env = accu;
       extra_args = 1;
-      goto check_stacks;
+      Goto(check_stacks);
     }
     Instruct(APPLY3) {
       value arg1 = sp[0];
@@ -579,7 +592,7 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
       pc = Code_val(accu);
       env = accu;
       extra_args = 2;
-      goto check_stacks;
+      Goto(check_stacks);
     }
 
     Instruct(APPTERM) {
@@ -594,7 +607,7 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
       pc = Code_val(accu);
       env = accu;
       extra_args += nargs - 1;
-      goto check_stacks;
+      Goto(check_stacks);
     }
     Instruct(APPTERM1) {
       value arg1 = sp[0];
@@ -602,7 +615,7 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
       sp[0] = arg1;
       pc = Code_val(accu);
       env = accu;
-      goto check_stacks;
+      Goto(check_stacks);
     }
     Instruct(APPTERM2) {
       value arg1 = sp[0];
@@ -613,7 +626,7 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
       pc = Code_val(accu);
       env = accu;
       extra_args += 1;
-      goto check_stacks;
+      Goto(check_stacks);
     }
     Instruct(APPTERM3) {
       value arg1 = sp[0];
@@ -626,7 +639,7 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
       pc = Code_val(accu);
       env = accu;
       extra_args += 2;
-      goto check_stacks;
+      Goto(check_stacks);
     }
 
     Instruct(RETURN) {
@@ -637,11 +650,11 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
         env = accu;
         Next;
       } else {
-        goto do_return;
+        Goto(do_return);
       }
     }
 
-    do_return: {
+    Block(do_return) {
       if (sp == Stack_high(domain_state->current_stack)) {
         /* return to parent stack */
         struct stack_info* old_stack = domain_state->current_stack;
@@ -661,7 +674,7 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
         accu = hval;
         pc = Code_val(accu);
         env = accu;
-        goto check_stacks;
+        Goto(check_stacks);
       } else {
         /* return to callee, no stack switching */
         pc = (code_t)(sp[0]);
@@ -695,7 +708,7 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
         Code_val(accu) = pc - 3; /* Point to the preceding RESTART instr. */
         Closinfo_val(accu) = Make_closinfo(0, 2);
         sp += num_args;
-        goto do_return;
+        Goto(do_return);
       }
     }
 
@@ -761,26 +774,26 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
     }
 
     Instruct(PUSHOFFSETCLOSURE) {
-      *--sp = accu; Fallthrough;
+      *--sp = accu; Fallthrough(OFFSETCLOSURE);
     }
     Instruct(OFFSETCLOSURE) {
       accu = env + *pc++ * sizeof(value); Next;
     }
 
     Instruct(PUSHOFFSETCLOSUREM3) {
-      *--sp = accu; Fallthrough;
+      *--sp = accu; Fallthrough(OFFSETCLOSUREM3);
     }
     Instruct(OFFSETCLOSUREM3) {
       accu = env - 3 * sizeof(value); Next;
     }
     Instruct(PUSHOFFSETCLOSURE0) {
-      *--sp = accu; Fallthrough;
+      *--sp = accu; Fallthrough(OFFSETCLOSURE0);
     }
     Instruct(OFFSETCLOSURE0) {
       accu = env; Next;
     }
     Instruct(PUSHOFFSETCLOSURE3) {
-      *--sp = accu; Fallthrough;
+      *--sp = accu; Fallthrough(OFFSETCLOSURE3);
     }
     Instruct(OFFSETCLOSURE3) {
       accu = env + 3 * sizeof(value); Next;
@@ -791,7 +804,7 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
 
     Instruct(PUSHGETGLOBAL) {
       *--sp = accu;
-      Fallthrough;
+      Fallthrough(GETGLOBAL);
     }
     Instruct(GETGLOBAL) {
       accu = Field(caml_global_data, *pc);
@@ -801,7 +814,7 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
 
     Instruct(PUSHGETGLOBALFIELD) {
       *--sp = accu;
-      Fallthrough;
+      Fallthrough(GETGLOBALFIELD);
     }
     Instruct(GETGLOBALFIELD) {
       accu = Field(caml_global_data, *pc);
@@ -822,7 +835,7 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
 
     Instruct(PUSHATOM0) {
       *--sp = accu;
-      Fallthrough;
+      Fallthrough(ATOM0);
     }
     Instruct(ATOM0) {
       accu = Atom(0); Next;
@@ -830,7 +843,7 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
 
     Instruct(PUSHATOM) {
       *--sp = accu;
-      Fallthrough;
+      Fallthrough(ATOM);
     }
     Instruct(ATOM) {
       accu = Atom(*pc++); Next;
@@ -982,7 +995,7 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
 
 /* Bytes/String operations */
     Instruct(GETSTRINGCHAR) {
-      Fallthrough;
+      Fallthrough(GETBYTESCHAR);
     }
     Instruct(GETBYTESCHAR) {
       accu = Val_int(Byte_u(accu, Long_val(sp[0])));
@@ -1047,7 +1060,7 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
            handler triggers an exception, the exception is trapped
            by the current try...with, not the enclosing one. */
         pc--; /* restart the POPTRAP after processing the signal */
-        goto process_signal;
+        Goto(process_signal);
       }
       domain_state->trap_sp_off = Long_val(Trap_link(sp));
       sp += 4;
@@ -1056,7 +1069,7 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
 
     Instruct(RAISE_NOTRACE) {
       check_trap_barrier_for_exception (domain_state);
-      goto raise_notrace;
+      Goto(raise_notrace);
     }
 
     Instruct(RERAISE) {
@@ -1065,23 +1078,23 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
         *--sp = (value)(pc - 1);
         caml_stash_backtrace(accu, sp, 1);
       }
-      goto raise_notrace;
+      Goto(raise_notrace);
     }
 
     Instruct(RAISE) {
-      goto raise_exception;
+      Goto(raise_exception);
     }
 
-    raise_exception: {
+    Block(raise_exception) {
       check_trap_barrier_for_exception (domain_state);
       if (domain_state->backtrace_active) {
         *--sp = (value)(pc - 1);
         caml_stash_backtrace(accu, sp, 0);
       }
-      goto raise_notrace;
+      Goto(raise_notrace);
     }
 
-    raise_notrace: {
+    Block(raise_notrace) {
       if (domain_state->trap_sp_off > 0) {
         if (Stack_parent(domain_state->current_stack) == NULL) {
           domain_state->external_raise = initial_external_raise;
@@ -1106,7 +1119,7 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
           accu = hexn;
           pc = Code_val(accu);
           env = accu;
-          goto check_stacks;
+          Goto(check_stacks);
         }
       } else {
         sp =
@@ -1122,7 +1135,7 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
 
 /* Stack checks */
 
-    check_stacks: {
+    Block(check_stacks) {
       if (sp < Stack_threshold_ptr(domain_state->current_stack)) {
         domain_state->current_stack->sp = sp;
         if (!caml_try_realloc_stack(Stack_threshold_words)) {
@@ -1130,18 +1143,18 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
         }
         sp = domain_state->current_stack->sp;
       }
-      Fallthrough; /* CHECK_SIGNALS */
+      Fallthrough(CHECK_SIGNALS);
     }
 
 /* Signal handling */
 
     Instruct(CHECK_SIGNALS) {   /* accu not preserved */
       if (Caml_check_gc_interrupt(domain_state))
-        goto process_signal;
+        Goto(process_signal);
       Next;
     }
 
-    process_signal: {
+    Block(process_signal) {
       Setup_for_event;
       caml_process_pending_actions();
       Restore_after_event;
@@ -1230,7 +1243,7 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
 
     Instruct(PUSHCONSTINT) {
       *--sp = accu;
-      Fallthrough;
+      Fallthrough(CONSTINT);
     }
     Instruct(CONSTINT) {
       accu = Val_int(*pc);
@@ -1385,7 +1398,7 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
       *--sp = accu;
       accu = Val_int(*pc);
       pc += 2;
-      Fallthrough;
+      Fallthrough(GETDYNMET);
     }
 #endif
     Instruct(GETDYNMET) {
@@ -1443,7 +1456,7 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
       pc = Code_val(accu);
       env = accu;
       extra_args = 0;
-      goto check_stacks;
+      Goto(check_stacks);
     }
 
     Instruct(RESUMETERM) {
@@ -1458,7 +1471,7 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
       pc = Code_val(accu);
       env = accu;
       extra_args = 0;
-      goto check_stacks;
+      Goto(check_stacks);
     }
 
     Instruct(PERFORM) {
@@ -1471,7 +1484,7 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
         Setup_for_c_call;
         accu = caml_make_unhandled_effect_exn(accu);
         Restore_after_c_call;
-        goto raise_exception;
+        Goto(raise_exception);
       }
 
       Alloc_small(cont, 1, Cont_tag, Enter_gc);
@@ -1498,7 +1511,7 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
       pc = Code_val(accu);
       env = accu;
       extra_args += 1;
-      goto check_stacks;
+      Goto(check_stacks);
     }
 
     Instruct(REPERFORMTERM) {
@@ -1532,7 +1545,7 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
         pc = Code_val(accu);
         env = accu;
         extra_args = 0;
-        goto check_stacks;
+        Goto(check_stacks);
       }
 
       self->sp = sp;
@@ -1551,7 +1564,7 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
       pc = Code_val(accu);
       env = accu;
       extra_args += 1;
-      goto check_stacks;
+      Goto(check_stacks);
     }
 
 #ifndef THREADED_CODE
