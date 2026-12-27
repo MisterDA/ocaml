@@ -59,7 +59,59 @@ sp is a local copy of the global variable Caml_state->current_stack->sp. */
         Next               execute the next instruction
         Fallthrough(NAME)  continue with the instruction NAME, whose definition
                            must immediately follow
-        Goto(name)         continue with the shared block name */
+        Goto(name)         continue with the shared block name
+
+   There are three implementations of the interpreter:
+   - one large function whose main loop is a switch;
+   - threaded code: one large function where each instruction is a label, and
+     jumps to the next instruction with a computed goto;
+   - tail calls: each instruction is a function, which calls the next one with a
+     guaranteed tail call.
+   The last two only differ by the definition of these macros: opcodes are
+   replaced by the offset of the code implementing the instruction, be it the
+   address of a label or of a function (see fix_code.c). */
+
+#ifdef TAIL_CALL_INTERP
+
+#if defined(_MSC_VER) && !defined(__clang__)
+#  define Preserve_none __preserve_none
+#  define Musttail [[msvc::musttail]]
+#else
+#  define Preserve_none __attribute__((preserve_none))
+#  define Musttail __attribute__((musttail))
+#endif
+
+/* The registers of the abstract machine are passed from function to function as
+   parameters. The preserve_none calling convention has no callee-saved
+   registers, which would otherwise have to be spilled, and passes more
+   parameters in machine registers. */
+#define Interp_params                                                   \
+  code_t pc, value * sp, value accu, value env, intnat extra_args,      \
+  caml_domain_state * domain_state, struct interp_context * ctx
+#define Interp_args pc, sp, accu, env, extra_args, domain_state, ctx
+
+struct interp_context;
+typedef value (Preserve_none * interp_function)(Interp_params);
+
+#  define Instruct(name) \
+     CAMLno_tsan static value Preserve_none instr_##name(Interp_params)
+#  define Block(name) \
+     CAMLno_tsan static value Preserve_none block_##name(Interp_params)
+#  if defined(ARCH_SIXTYFOUR) && !defined(ARCH_CODE32)
+#    define Jumptbl_base ((const char *) &instr_ACC0)
+#  else
+#    define Jumptbl_base ((const char *) 0)
+#  endif
+#  define jumptbl_base Jumptbl_base
+#  define Jump_to_offset(ofs) do {                                      \
+    opcode_t ofs_ = (ofs);                                              \
+    Musttail return ((interp_function) (jumptbl_base + ofs_))(Interp_args); \
+  } while (0)
+#  define Next Jump_to_offset(*pc++)
+#  define Fallthrough(name) Musttail return instr_##name(Interp_args)
+#  define Goto(name) Musttail return block_##name(Interp_args)
+
+#else
 
 #define Block(name) name:
 #define Goto(name) goto name
@@ -83,6 +135,8 @@ sp is a local copy of the global variable Caml_state->current_stack->sp. */
 #  define Next break
 #  define Fallthrough(name) fallthrough
 #endif
+
+#endif /* TAIL_CALL_INTERP */
 
 /* GC interface */
 
@@ -141,7 +195,10 @@ sp is a local copy of the global variable Caml_state->current_stack->sp. */
      CAMLassert(sp[2] == env); \
      sp += 4; }
 
-#ifdef THREADED_CODE
+#if defined(TAIL_CALL_INTERP)
+#define Restart_curr_instr \
+  Jump_to_offset(caml_debugger_saved_instruction(pc - 1))
+#elif defined(THREADED_CODE)
 #define Restart_curr_instr \
   goto *((void*)(jumptbl_base + caml_debugger_saved_instruction(pc - 1)))
 #else
@@ -211,10 +268,12 @@ Caml_inline value *resume_continuation(caml_domain_state *domain_state,
    the abstract machine registers, and don't put them in hardware registers,
    which slows down the interpreter considerably.
    For GCC, I have hand-assigned hardware registers for several architectures.
+   This is not needed for the tail-call interpreter, whose calling convention
+   decides of the registers.
 */
 
 #if defined(__GNUC__) && !defined(DEBUG) && !defined(__INTEL_COMPILER) \
-    && !defined(__llvm__)
+    && !defined(__llvm__) && !defined(TAIL_CALL_INTERP)
 #ifdef __mips__
 #define PC_REG asm("$16")
 #define SP_REG asm("$17")
@@ -296,7 +355,20 @@ struct interp_context {
   int initial_stack_words;
 };
 
-/* The interpreter itself */
+#ifdef TAIL_CALL_INTERP
+/* Declare the functions for all the instructions and shared blocks */
+#define DECLARE_INSTRUCTION(name) Instruct(name);
+CAML_ZINC_OPCODES(DECLARE_INSTRUCTION)
+#undef DECLARE_INSTRUCTION
+Block(do_return);
+Block(raise_exception);
+Block(raise_notrace);
+Block(check_stacks);
+Block(process_signal);
+#endif
+
+/* The interpreter itself. For the tail-call interpreter, this function only
+   contains the initialization, and the instructions are defined after it. */
 
 CAMLno_tsan /* No need to TSan-instrument this (and pay a slowdown) function as
                TSan is not supported for bytecode. */
@@ -312,7 +384,8 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
   register value * sp;
   register value accu;
 #endif
-#if defined(THREADED_CODE) && defined(ARCH_SIXTYFOUR) && !defined(ARCH_CODE32)
+#if defined(THREADED_CODE) && defined(ARCH_SIXTYFOUR) \
+    && !defined(ARCH_CODE32) && !defined(TAIL_CALL_INTERP)
 #ifdef JUMPTBL_BASE_REG
   register const char * jumptbl_base JUMPTBL_BASE_REG;
 #else
@@ -333,7 +406,11 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
 #endif
 
 #ifdef THREADED_CODE
+#ifdef TAIL_CALL_INTERP
+#define OPCODE_LABEL(name) (const void *) &instr_ ## name,
+#else
 #define OPCODE_LABEL(name) &&lbl_ ## name,
+#endif
   static const void * const jumptable[] = {
     CAML_ZINC_OPCODES(OPCODE_LABEL)
   };
@@ -365,7 +442,8 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
     return Val_unit;
   }
 
-#if defined(THREADED_CODE) && defined(ARCH_SIXTYFOUR) && !defined(ARCH_CODE32)
+#if defined(THREADED_CODE) && defined(ARCH_SIXTYFOUR) \
+    && !defined(ARCH_CODE32) && !defined(TAIL_CALL_INTERP)
   jumptbl_base = Jumptbl_base;
 #endif
   ctx->initial_trap_sp_off = domain_state->trap_sp_off;
@@ -385,7 +463,16 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
          here. */
       caml_stash_backtrace(accu, sp, 0);
     }
+#ifdef TAIL_CALL_INTERP
+    /* These are overwritten before being read */
+    pc = NULL;
+    env = Val_unit;
+    extra_args = 0;
+    /* This must not be a tail call, see below */
+    return block_raise_notrace(Interp_args);
+#else
     goto raise_notrace;
+#endif
   }
   domain_state->external_raise = &exception_ctx;
 
@@ -397,7 +484,15 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
   env = initial_env;
   accu = Val_int(0);
 
-#ifdef THREADED_CODE
+#ifdef TAIL_CALL_INTERP
+  /* Call the first instruction. This must not be a tail call: [raise_buf],
+     [exception_ctx], and [context] have to remain valid until the interpreter
+     exits. C compilers never perform sibling call optimization in functions
+     calling setjmp. */
+  opcode_t ofs = *pc++;
+  return ((interp_function) (jumptbl_base + ofs))(Interp_args);
+}
+#elif defined(THREADED_CODE)
 #ifdef DEBUG
  next_instr:
   if (caml_icount-- == 0) caml_stop_here ();
@@ -1583,4 +1678,6 @@ value caml_bytecode_interpreter(code_t prog, asize_t prog_size,
     }
   }
 #endif
+#ifndef TAIL_CALL_INTERP
 }
+#endif
