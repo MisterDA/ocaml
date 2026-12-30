@@ -1748,7 +1748,7 @@ Optional Features:
 
   --disable-systhreads    disable the Win32/POSIX threads library
   --enable-tsan           enable ThreadSanitizer support [default=no]
-  --enable-tail-call-interp
+  --disable-tail-call-interp
                           build the bytecode interpreter using guaranteed tail
                           calls between instructions; needs a C compiler
                           supporting the musttail and preserve_none attributes
@@ -4227,7 +4227,7 @@ if test ${enable_tail_call_interp+y}
 then :
   enableval=$enable_tail_call_interp;
 else case e in #(
-  e) enable_tail_call_interp=no ;;
+  e) enable_tail_call_interp=yes ;;
 esac
 fi
 
@@ -19772,7 +19772,7 @@ printf "%s\n" "#define HAVE_LABELS_AS_VALUES 1" >>confdefs.h
 # Check whether the C compiler supports guaranteed tail calls and a calling
 # convention without callee-saved registers, if the tail-call interpreter is
 # requested.
-if test "x$enable_tail_call_interp" != "xno"
+if test "x$enable_tail_call_interp" != "xyes"
 then :
 
   { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for $CC options needed for the musttail and preserve_none attributes" >&5
