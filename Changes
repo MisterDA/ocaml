@@ -103,6 +103,9 @@ Working version
   another string.
   (Romain Calascibetta, review by Nicolás Ojeda Bär)
 
+- #?????: Use the positive canonical quiet NaN for `Stdlib.nan` / `Float.nan`.
+  (Antonin Décimo, review by ?)
+
 ### Other libraries:
 
 - #15121: Add support for `O_NOFOLLOW` to the `Unix` library, only implemented
