@@ -354,5 +354,8 @@
 /* Define if the C compiler supports the labels as values extension. */
 #undef HAVE_LABELS_AS_VALUES
 
+/* Define to build the bytecode interpreter using guaranteed tail calls. */
+#undef WANT_TAIL_CALL_INTERP
+
 #undef HAVE___TSAN_FUNC_EXIT_VOID_VOID_P
 #undef HAVE___TSAN_FUNC_EXIT_VOID_VOID
